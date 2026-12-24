@@ -755,7 +755,7 @@ dfn progress_done(p: Progress, msg: Str) -> Unit:
     return
 
 dfn spinner_frame(i: Int) -> Str:
-    var frames: [Str] = ["|", "/", "-", "\\"]
+    var frames: [Str] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
     var n = len(frames)
     var k = i % n
     if k < 0:
