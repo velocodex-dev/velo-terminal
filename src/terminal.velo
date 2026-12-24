@@ -1,0 +1,713 @@
+// Velocodex terminal rendering package (pkg:terminal), Rich-inspired.
+// Import: import "pkg:terminal" as term
+import "std:str" as strm
+
+// Minimal Rich-style markup: [bold magenta]text[/] and ANSI styling.
+
+const ESC = "\x1b["
+
+dfn _style_code(tag: Str) -> Str:
+    var t = tag
+    var out = ""
+    var parts = _split_space(t)
+    var i = 0
+    while i < len(parts):
+        var p = parts[i]
+        var low = _lower(p)
+        if low == "bold":
+            out = out + "1;"
+        elif low == "dim":
+            out = out + "2;"
+        elif low == "italic":
+            out = out + "3;"
+        elif low == "underline":
+            out = out + "4;"
+        elif low == "black":
+            out = out + "30;"
+        elif low == "red":
+            out = out + "31;"
+        elif low == "green":
+            out = out + "32;"
+        elif low == "yellow":
+            out = out + "33;"
+        elif low == "blue":
+            out = out + "34;"
+        elif low == "magenta":
+            out = out + "35;"
+        elif low == "cyan":
+            out = out + "36;"
+        elif low == "white":
+            out = out + "37;"
+        elif low == "bright_red":
+            out = out + "91;"
+        elif low == "bright_green":
+            out = out + "92;"
+        elif low == "bright_yellow":
+            out = out + "93;"
+        elif low == "bright_blue":
+            out = out + "94;"
+        elif low == "bright_magenta":
+            out = out + "95;"
+        elif low == "bright_cyan":
+            out = out + "96;"
+        elif low == "bright_white":
+            out = out + "97;"
+        elif low == "reset":
+            out = out + "0;"
+        i = i + 1
+    if len(out) == 0:
+        return ""
+    return ESC + out + "m"
+
+dfn _lower(s: Str) -> Str:
+    var out: [Int] = make_array(0, 0)
+    var i = 0
+    while i < len(s):
+        var c = s[i]
+        if c >= 65 and c <= 90:
+            c = c + 32
+        push(out, c)
+        i = i + 1
+    return str_from_bytes(out)
+
+dfn _split_space(s: Str) -> [Str]:
+    var out: [Str] = make_array(0, "")
+    var cur: [Int] = make_array(0, 0)
+    var i = 0
+    while i <= len(s):
+        if i == len(s) or s[i] == 32:
+            if len(cur) > 0:
+                push(out, str_from_bytes(cur))
+                cur = make_array(0, 0)
+        else:
+            push(cur, s[i])
+        i = i + 1
+    return out
+
+dfn render_markup(text: Str) -> Str:
+    var out = ""
+    var i = 0
+    while i < len(text):
+        if text[i] == 91:
+            var j = i + 1
+            while j < len(text) and text[j] != 93:
+                j = j + 1
+            if j < len(text):
+                var tag = slice(text, i + 1, j)
+                if len(tag) > 0 and tag[0] == 47:
+                    out = out + ESC + "0m"
+                    i = j + 1
+                else:
+                    var code = _style_code(tag)
+                    if len(code) > 0:
+                        out = out + code
+                        i = j + 1
+                    else:
+                        out = out + "["
+                        i = i + 1
+            else:
+                out = out + "["
+                i = i + 1
+        else:
+            out = out + slice(text, i, i + 1)
+            i = i + 1
+    return out
+
+dfn strip_markup(text: Str) -> Str:
+    var out = ""
+    var i = 0
+    while i < len(text):
+        if text[i] == 91:
+            var j = i + 1
+            while j < len(text) and text[j] != 93:
+                j = j + 1
+            if j < len(text) and len(slice(text, i + 1, j)) > 0:
+                i = j + 1
+            else:
+                out = out + "["
+                i = i + 1
+        else:
+            out = out + slice(text, i, i + 1)
+            i = i + 1
+    return out
+
+
+dfn term_repeat(s: Str, n: Int) -> Str:
+    var out = ""
+    var i = 0
+    while i < n:
+        out = out + s
+        i = i + 1
+    return out
+
+// Shared width, padding, and wrapping helpers for pkg:terminal.
+
+dfn term_cp_count(s: Str) -> Int:
+    var n = 0
+    var i = 0
+    while i < len(s):
+        var b = s[i]
+        if (b & 192) != 128:
+            n = n + 1
+        i = i + 1
+    return n
+
+dfn term_pad_right(s: Str, w: Int) -> Str:
+    var n = w - term_cp_count(s)
+    if n < 0:
+        n = 0
+    return s + term_repeat(" ", n)
+
+dfn term_pad_left(s: Str, w: Int) -> Str:
+    var n = w - term_cp_count(s)
+    if n < 0:
+        n = 0
+    return term_repeat(" ", n) + s
+
+dfn term_pad_center(s: Str, w: Int) -> Str:
+    var n = w - term_cp_count(s)
+    if n <= 0:
+        return s
+    var left = n / 2
+    var right = n - left
+    return term_repeat(" ", left) + s + term_repeat(" ", right)
+
+dfn term_wrap_plain(text: Str, width: Int) -> [Str]:
+    var out: [Str] = make_array(0, "")
+    if width < 1:
+        width = 1
+    var lines: [Str] = term_split_lines(text)
+    var li = 0
+    while li < len(lines):
+        var line = lines[li]
+        if term_cp_count(line) <= width:
+            push(out, line)
+        else:
+            var cur = ""
+            var words: [Str] = term_split_words(line)
+            var wi = 0
+            while wi < len(words):
+                var word = words[wi]
+                var candidate = word
+                if len(cur) > 0:
+                    candidate = cur + " " + word
+                if term_cp_count(candidate) <= width:
+                    cur = candidate
+                else:
+                    if len(cur) > 0:
+                        push(out, cur)
+                    if term_cp_count(word) > width:
+                        var rest = word
+                        while term_cp_count(rest) > width:
+                            // byte-safe approximate cut by code points
+                            var cut = 0
+                            var cnt = 0
+                            var bi = 0
+                            while bi < len(rest) and cnt < width:
+                                var b = rest[bi]
+                                bi = bi + 1
+                                while bi < len(rest) and (rest[bi] & 192) == 128:
+                                    bi = bi + 1
+                                cnt = cnt + 1
+                            push(out, slice(rest, 0, bi))
+                            rest = slice(rest, bi, len(rest))
+                        cur = rest
+                    else:
+                        cur = word
+                wi = wi + 1
+            if len(cur) > 0:
+                push(out, cur)
+        li = li + 1
+    return out
+
+dfn term_split_lines(text: Str) -> [Str]:
+    var out: [Str] = make_array(0, "")
+    var cur = ""
+    var i = 0
+    while i < len(text):
+        var c = text[i]
+        if c == 10:
+            push(out, cur)
+            cur = ""
+        elif c == 13:
+            if i + 1 < len(text) and text[i + 1] == 10:
+                i = i + 1
+        else:
+            cur = cur + str_from_bytes([c])
+        i = i + 1
+    push(out, cur)
+    return out
+
+dfn term_split_words(line: Str) -> [Str]:
+    var out: [Str] = make_array(0, "")
+    var cur = ""
+    var i = 0
+    while i <= len(line):
+        if i == len(line) or line[i] == 32:
+            if len(cur) > 0:
+                push(out, cur)
+                cur = ""
+        else:
+            cur = cur + str_from_bytes([line[i]])
+        i = i + 1
+    return out
+
+dfn term_wrap_rich(text: Str, width: Int) -> [Str]:
+    // Wrap on visible text width while preserving markup tags in the output.
+    var src_lines = term_split_lines(text)
+    var out: [Str] = make_array(0, "")
+    var li = 0
+    while li < len(src_lines):
+        var words = term_split_words(src_lines[li])
+        if len(words) == 0:
+            push(out, "")
+        else:
+            var cur = ""
+            var wi = 0
+            while wi < len(words):
+                var w = words[wi]
+                var visible = strip_markup(w)
+                var cand = w
+                if len(cur) > 0:
+                    cand = cur + " " + w
+                if term_cp_count(strip_markup(cand)) <= width:
+                    cur = cand
+                else:
+                    if len(cur) > 0:
+                        push(out, cur)
+                    cur = w
+                wi = wi + 1
+            if len(cur) > 0:
+                push(out, cur)
+        li = li + 1
+    return out
+// Console with width-aware wrapping, markup support, rules, and panels.
+
+
+struct Console:
+    width: Int
+    color: Bool
+
+dfn console_new(width: Int) -> Console:
+    var w = width
+    if w < 20:
+        w = 20
+    return Console(w, true)
+
+dfn console_auto(width: Int) -> Console:
+    return console_new(width)
+
+dfn console_color(c: Console, on: Bool) -> Unit:
+    c.color = on
+    return
+
+dfn console_set_width(c: Console, width: Int) -> Unit:
+    if width >= 20:
+        c.width = width
+    return
+
+dfn _console_text(c: Console, text: Str) -> Str:
+    if c.color:
+        return render_markup(text)
+    return strip_markup(text)
+
+dfn console_println(c: Console, text: Str) -> Unit:
+    var lines: [Str] = make_array(0, "")
+    if c.color:
+        lines = term_wrap_rich(text, c.width)
+    else:
+        lines = term_wrap_plain(strip_markup(text), c.width)
+    var i = 0
+    while i < len(lines):
+        println(_console_text(c, lines[i]))
+        i = i + 1
+    return
+
+dfn console_print(c: Console, text: Str) -> Unit:
+    if c.color:
+        print(render_markup(text))
+    else:
+        print(strip_markup(text))
+    return
+
+dfn console_rule(c: Console, title: Str) -> Unit:
+    var line = "─"
+    var t = title
+    if len(t) > 0:
+        t = " " + strip_markup(t) + " "
+    var used = term_cp_count(t)
+    var total = c.width - used
+    if total < 0:
+        total = 0
+    line = term_repeat("─", total / 2) + t + term_repeat("─", total - total / 2)
+    if c.color and len(title) > 0:
+        println(render_markup("[bold cyan]" + title + "[/]") + term_repeat("─", 0))
+    else:
+        println(line)
+    return
+
+dfn console_header(c: Console, title: Str, subtitle: Str) -> Unit:
+    console_rule(c, title)
+    if len(subtitle) > 0:
+        console_println(c, subtitle)
+    return
+
+dfn panel(title: Str, body: Str, width: Int) -> Str:
+    var w = width
+    if w < 20:
+        w = 20
+    var inner = w - 4
+    var lines = term_wrap_plain(strip_markup(body), inner)
+    var out = "┌─"
+    var t = " " + strip_markup(title) + " "
+    if len(title) > 0 and term_cp_count(t) <= w - 4:
+        out = out + t + term_repeat("─", w - 4 - term_cp_count(t)) + "┐"
+    else:
+        out = out + term_repeat("─", w - 4) + "┐"
+    out = out + "\n"
+    var i = 0
+    while i < len(lines):
+        out = out + "│ " + term_pad_right(lines[i], inner) + " │\n"
+        i = i + 1
+    out = out + "└" + term_repeat("─", w - 2) + "┘"
+    return out
+
+dfn print_panel(title: Str, body: Str, width: Int) -> Unit:
+    println(panel(title, body, width))
+    return
+// Box-drawn tables with column alignment.
+
+
+struct Table:
+    headers: [Str]
+    rows: [[Str]]
+    align: [Int]
+
+dfn table_new(headers: [Str]) -> Table:
+    var al = make_array(0, 0)
+    var i = 0
+    while i < len(headers):
+        push(al, 0)
+        i = i + 1
+    return Table(headers, make_array(0, make_array(0, "")), al)
+
+dfn table_align(t: Table, col: Int, align: Int) -> Unit:
+    while len(t.align) <= col:
+        push(t.align, 0)
+    t.align[col] = align
+    return
+
+dfn table_add(t: Table, row: [Str]) -> Unit:
+    push(t.rows, row)
+    return
+
+dfn _cell(row: [Str], i: Int) -> Str:
+    if i < len(row):
+        return strip_markup(row[i])
+    return ""
+
+dfn _cell_pad(s: Str, w: Int, align: Int) -> Str:
+    if align == 1:
+        return term_pad_left(s, w)
+    if align == 2:
+        return term_pad_center(s, w)
+    return term_pad_right(s, w)
+
+dfn _border_line(widths: [Int], left: Str, mid: Str, right: Str) -> Str:
+    var out = left
+    var i = 0
+    while i < len(widths):
+        out = out + term_repeat("─", widths[i] + 2)
+        if i + 1 < len(widths):
+            out = out + mid
+        i = i + 1
+    return out + right
+
+dfn table_render(t: Table) -> Str:
+    var n = len(t.headers)
+    var ri = 0
+    while ri < len(t.rows):
+        if len(t.rows[ri]) > n:
+            n = len(t.rows[ri])
+        ri = ri + 1
+    var widths = make_array(n, 0)
+    var i = 0
+    while i < n:
+        widths[i] = term_cp_count(_cell(t.headers, i))
+        i = i + 1
+    ri = 0
+    while ri < len(t.rows):
+        i = 0
+        while i < n:
+            var w = term_cp_count(_cell(t.rows[ri], i))
+            if w > widths[i]:
+                widths[i] = w
+            i = i + 1
+        ri = ri + 1
+    var out = _border_line(widths, "┌", "┬", "┐") + "\n"
+    out = out + "│"
+    i = 0
+    while i < n:
+        var a = 0
+        if i < len(t.align):
+            a = t.align[i]
+        out = out + " " + _cell_pad(_cell(t.headers, i), widths[i], a) + " │"
+        i = i + 1
+    out = out + "\n" + _border_line(widths, "├", "┼", "┤") + "\n"
+    ri = 0
+    while ri < len(t.rows):
+        out = out + "│"
+        i = 0
+        while i < n:
+            var a2 = 0
+            if i < len(t.align):
+                a2 = t.align[i]
+            out = out + " " + _cell_pad(_cell(t.rows[ri], i), widths[i], a2) + " │"
+            i = i + 1
+        out = out + "\n"
+        ri = ri + 1
+    out = out + _border_line(widths, "└", "┴", "┘")
+    return out
+
+dfn print_table(t: Table) -> Unit:
+    println(table_render(t))
+    return
+// Markdown, JSON, and source highlighting renderers.
+
+
+const K_RESET = "\x1b[0m"
+const K_KW = "\x1b[35m"
+const K_STR = "\x1b[32m"
+const K_NUM = "\x1b[36m"
+const K_COM = "\x1b[90m"
+const K_TYPE = "\x1b[33m"
+
+dfn _is_kw(w: Str) -> Bool:
+    var kws = " dfn let var const struct enum match case if elif else while for in return break continue import as region cleanup discard extern pub true false not and or fn fn "
+    return strm.find(kws, " " + w + " ") >= 0
+
+dfn _is_type(w: Str) -> Bool:
+    var ts = " Int Float Bool Str Unit Ptr Layout Array "
+    return strm.find(ts, " " + w + " ") >= 0
+
+dfn _is_word(c: Int) -> Bool:
+    return (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or (c >= 48 and c <= 57) or c == 95
+
+dfn _span(code: Str, text: Str) -> Str:
+    return code + text + K_RESET
+
+dfn highlight_code(code: Str, lang: Str) -> Str:
+    var is_json = _lower_s(lang) == "json"
+    var out = ""
+    var i = 0
+    while i < len(code):
+        var c = code[i]
+        if is_json:
+            if c == 34:
+                var j = i + 1
+                while j < len(code):
+                    if code[j] == 92:
+                        j = j + 2
+                    elif code[j] == 34:
+                        j = j + 1
+                        break
+                    else:
+                        j = j + 1
+                out = out + _span(K_STR, slice(code, i, j))
+                i = j
+            elif c == 45 or (c >= 48 and c <= 57):
+                var j2 = i + 1
+                while j2 < len(code) and ((code[j2] >= 48 and code[j2] <= 57) or code[j2] == 46):
+                    j2 = j2 + 1
+                out = out + _span(K_NUM, slice(code, i, j2))
+                i = j2
+            else:
+                out = out + slice(code, i, i + 1)
+                i = i + 1
+        else:
+            if c == 47 and i + 1 < len(code) and code[i + 1] == 47:
+                var j = i
+                while j < len(code) and code[j] != 10:
+                    j = j + 1
+                out = out + _span(K_COM, slice(code, i, j))
+                i = j
+            elif c == 35:
+                var j = i
+                while j < len(code) and code[j] != 10:
+                    j = j + 1
+                out = out + _span(K_COM, slice(code, i, j))
+                i = j
+            elif c == 34:
+                var j = i + 1
+                while j < len(code):
+                    if code[j] == 92:
+                        j = j + 2
+                    elif code[j] == 34:
+                        j = j + 1
+                        break
+                    else:
+                        j = j + 1
+                out = out + _span(K_STR, slice(code, i, j))
+                i = j
+            elif c >= 48 and c <= 57:
+                var j = i + 1
+                while j < len(code) and ((code[j] >= 48 and code[j] <= 57) or code[j] == 46 or code[j] == 95):
+                    j = j + 1
+                out = out + _span(K_NUM, slice(code, i, j))
+                i = j
+            elif _is_word(c) and not ((c >= 48 and c <= 57)):
+                var j = i + 1
+                while j < len(code) and _is_word(code[j]):
+                    j = j + 1
+                var w = slice(code, i, j)
+                if _is_kw(w):
+                    out = out + _span(K_KW, w)
+                elif _is_type(w):
+                    out = out + _span(K_TYPE, w)
+                else:
+                    out = out + w
+                i = j
+            else:
+                out = out + slice(code, i, i + 1)
+                i = i + 1
+    return out
+
+dfn _lower_s(s: Str) -> Str:
+    var out: [Int] = make_array(0, 0)
+    var i = 0
+    while i < len(s):
+        var c = s[i]
+        if c >= 65 and c <= 90:
+            c = c + 32
+        push(out, c)
+        i = i + 1
+    return str_from_bytes(out)
+
+dfn render_markdown(md: Str) -> Str:
+    var lines = term_split_lines(md)
+    var out = ""
+    var in_code = false
+    var i = 0
+    while i < len(lines):
+        var line = lines[i]
+        if len(line) >= 3 and slice(line, 0, 3) == "```":
+            in_code = not in_code
+            i = i + 1
+            continue
+        if in_code:
+            out = out + highlight_code(line, "velo") + "\n"
+        elif len(line) > 2 and slice(line, 0, 2) == "# ":
+            out = out + "\x1b[1;36m" + slice(line, 2, len(line)) + "\x1b[0m\n"
+        elif len(line) > 3 and slice(line, 0, 3) == "## ":
+            out = out + "\x1b[1;34m" + slice(line, 3, len(line)) + "\x1b[0m\n"
+        elif len(line) > 2 and slice(line, 0, 2) == "- ":
+            out = out + "  • " + slice(line, 2, len(line)) + "\n"
+        else:
+            out = out + render_markup(line) + "\n"
+        i = i + 1
+    return out
+
+dfn render_json(text: Str) -> Str:
+    return highlight_code(text, "json")
+
+dfn print_markdown(md: Str) -> Unit:
+    print(render_markdown(md))
+    return
+
+dfn print_code(code: Str, lang: Str) -> Unit:
+    println(highlight_code(code, lang))
+    return
+
+dfn print_json(text: Str) -> Unit:
+    println(render_json(text))
+    return
+// Progress bars and spinner helpers.
+
+
+const CLEAR_LINE = "\r\x1b[K"
+const BAR_FILL = "█"
+const BAR_EMPTY = "░"
+
+struct Progress:
+    label: Str
+    total: Int
+    value: Int
+    width: Int
+    last_len: Int
+
+dfn progress_new(total: Int, label: Str, width: Int) -> Progress:
+    var t = total
+    if t < 0:
+        t = 0
+    var w = width
+    if w < 4:
+        w = 4
+    return Progress(label, t, 0, w, 0)
+
+dfn _progress_line(p: Progress) -> Str:
+    var frac = 0.0
+    if p.total > 0:
+        frac = float(p.value) / float(p.total)
+    if frac > 1.0:
+        frac = 1.0
+    if frac < 0.0:
+        frac = 0.0
+    var filled = int(frac * float(p.width))
+    if filled > p.width:
+        filled = p.width
+    var pct = int(frac * 100.0)
+    var line = p.label
+    if len(line) > 0:
+        line = line + " "
+    line = line + "["
+    var i = 0
+    while i < p.width:
+        if i < filled:
+            line = line + BAR_FILL
+        else:
+            line = line + BAR_EMPTY
+        i = i + 1
+    line = line + "] " + str(pct) + "% (" + str(p.value) + "/" + str(p.total) + ")"
+    return line
+
+dfn progress_draw(p: Progress) -> Unit:
+    var line = _progress_line(p)
+    print(CLEAR_LINE + line)
+    p.last_len = term_cp_count(line)
+    return
+
+dfn progress_set(p: Progress, value: Int) -> Unit:
+    p.value = value
+    if p.value < 0:
+        p.value = 0
+    if p.total > 0 and p.value > p.total:
+        p.value = p.total
+    progress_draw(p)
+    return
+
+dfn progress_advance(p: Progress, delta: Int) -> Unit:
+    progress_set(p, p.value + delta)
+    return
+
+dfn progress_done(p: Progress, msg: Str) -> Unit:
+    p.value = p.total
+    var line = _progress_line(p)
+    if len(msg) > 0:
+        line = line + " " + msg
+    println(CLEAR_LINE + render_markup(line))
+    return
+
+dfn spinner_frame(i: Int) -> Str:
+    var frames: [Str] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+    var n = len(frames)
+    var k = i % n
+    if k < 0:
+        k = k + n
+    return frames[k]
+
+dfn status_line(msg: Str, frame: Int) -> Str:
+    return CLEAR_LINE + "\x1b[36m" + spinner_frame(frame) + "\x1b[0m " + render_markup(msg)
+
+dfn status_print(msg: Str, frame: Int) -> Unit:
+    print(status_line(msg, frame))
+    return

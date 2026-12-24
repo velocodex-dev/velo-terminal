@@ -1,0 +1,40 @@
+import "../src/terminal.velo" as term
+import "std:str" as s
+
+dfn expect(ok: Bool, msg: Str) -> Unit:
+    if not ok:
+        panic(msg)
+    return
+
+let markup = term.render_markup("[bold magenta]Hello[/] [cyan]world[/]")
+expect(s.find(markup, "\x1b[") >= 0, "ansi present")
+expect(term.strip_markup("[bold]Hello[/]") == "Hello", "strip")
+
+let c = term.console_new(30)
+term.console_color(c, false)
+let wrapped = term.term_wrap_plain("one two three four five six seven eight nine", 12)
+expect(len(wrapped) >= 2, "wrap lines")
+let p = term.panel("Notice", "A small panel body that wraps neatly inside the width.", 32)
+expect(s.find(p, "┌") >= 0 and s.find(p, "└") >= 0, "panel box")
+
+let t = term.table_new(["Name", "Score", "Note"])
+term.table_add(t, ["Ada", "42", "first"])
+term.table_add(t, ["Lin", "7", "second longer"])
+term.table_align(t, 1, 1)
+let tr = term.table_render(t)
+expect(s.find(tr, "┌") >= 0 and s.find(tr, "┬") >= 0, "table box")
+expect(s.find(tr, "Ada") >= 0 and s.find(tr, "second longer") >= 0, "table cells")
+
+let md = term.render_markdown("# Title\n\n- item one\n\n```velo\ndfn f(x: Int) -> Int:\n    return x + 1\n```")
+expect(s.find(md, "Title") >= 0, "markdown heading")
+expect(s.find(md, "dfn") >= 0, "markdown code")
+let js = term.render_json("{\"a\": 1, \"b\": \"x\"}")
+expect(s.find(js, "\x1b[") >= 0, "json highlight")
+
+let pr = term.progress_new(100, "sync", 20)
+term.progress_set(pr, 50)
+expect(pr.value == 50, "progress set")
+let sp = term.status_line("[green]working[/]", 3)
+expect(s.find(sp, "working") >= 0, "status line")
+
+println("terminal smoke: PASS")
