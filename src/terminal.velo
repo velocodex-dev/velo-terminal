@@ -2,6 +2,14 @@
 // Import: import "pkg:terminal" as term
 import "std:str" as strm
 
+extern "kernel32":
+    dfn SetConsoleOutputCP(cp: Int) -> Int
+
+dfn enable_utf8() -> Unit:
+    [unlock-memory-partial]:
+        SetConsoleOutputCP(65001)
+    return
+
 // Minimal Rich-style markup: [bold magenta]text[/] and ANSI styling.
 
 const ESC = "\x1b["
@@ -289,6 +297,7 @@ struct Console:
     color: Bool
 
 dfn console_new(width: Int) -> Console:
+    enable_utf8()
     var w = width
     if w < 20:
         w = 20
@@ -353,6 +362,7 @@ dfn console_header(c: Console, title: Str, subtitle: Str) -> Unit:
     return
 
 dfn panel(title: Str, body: Str, width: Int) -> Str:
+    enable_utf8()
     var w = width
     if w < 20:
         w = 20
@@ -424,6 +434,7 @@ dfn _border_line(widths: [Int], left: Str, mid: Str, right: Str) -> Str:
     return out + right
 
 dfn table_render(t: Table) -> Str:
+    enable_utf8()
     var n = len(t.headers)
     var ri = 0
     while ri < len(t.rows):
@@ -584,6 +595,7 @@ dfn _lower_s(s: Str) -> Str:
     return str_from_bytes(out)
 
 dfn render_markdown(md: Str) -> Str:
+    enable_utf8()
     var lines = term_split_lines(md)
     var out = ""
     var in_code = false
@@ -671,6 +683,7 @@ dfn _progress_line(p: Progress) -> Str:
     return line
 
 dfn progress_draw(p: Progress) -> Unit:
+    enable_utf8()
     var line = _progress_line(p)
     print(CLEAR_LINE + line)
     p.last_len = term_cp_count(line)
@@ -709,5 +722,6 @@ dfn status_line(msg: Str, frame: Int) -> Str:
     return CLEAR_LINE + "\x1b[36m" + spinner_frame(frame) + "\x1b[0m " + render_markup(msg)
 
 dfn status_print(msg: Str, frame: Int) -> Unit:
+    enable_utf8()
     print(status_line(msg, frame))
     return
