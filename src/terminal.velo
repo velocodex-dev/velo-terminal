@@ -594,6 +594,43 @@ dfn _lower_s(s: Str) -> Str:
         i = i + 1
     return str_from_bytes(out)
 
+dfn _inline_md(s: Str) -> Str:
+    var out = ""
+    var i = 0
+    while i < len(s):
+        if s[i] == 42 and i + 1 < len(s) and s[i + 1] == 42:
+            var j = i + 2
+            var found = false
+            while j + 1 < len(s):
+                if s[j] == 42 and s[j + 1] == 42:
+                    found = true
+                    break
+                j = j + 1
+            if found:
+                out = out + "\x1b[1m" + slice(s, i + 2, j) + "\x1b[0m"
+                i = j + 2
+            else:
+                out = out + slice(s, i, i + 1)
+                i = i + 1
+        elif s[i] == 96:
+            var j2 = i + 1
+            var found2 = false
+            while j2 < len(s):
+                if s[j2] == 96:
+                    found2 = true
+                    break
+                j2 = j2 + 1
+            if found2:
+                out = out + "\x1b[36m" + slice(s, i + 1, j2) + "\x1b[0m"
+                i = j2 + 1
+            else:
+                out = out + slice(s, i, i + 1)
+                i = i + 1
+        else:
+            out = out + slice(s, i, i + 1)
+            i = i + 1
+    return out
+
 dfn render_markdown(md: Str) -> Str:
     enable_utf8()
     var lines = term_split_lines(md)
@@ -608,14 +645,21 @@ dfn render_markdown(md: Str) -> Str:
             continue
         if in_code:
             out = out + highlight_code(line, "velo") + "\n"
-        elif len(line) > 2 and slice(line, 0, 2) == "# ":
-            out = out + "\x1b[1;36m" + slice(line, 2, len(line)) + "\x1b[0m\n"
-        elif len(line) > 3 and slice(line, 0, 3) == "## ":
-            out = out + "\x1b[1;34m" + slice(line, 3, len(line)) + "\x1b[0m\n"
+        elif len(line) >= 2 and line[0] == 35:
+            var h = 0
+            while h < len(line) and line[h] == 35:
+                h = h + 1
+            var title = line
+            if h < len(line) and line[h] == 32:
+                title = slice(line, h + 1, len(line))
+            if h <= 1:
+                out = out + "\x1b[1;36m" + title + "\x1b[0m\n"
+            else:
+                out = out + "\x1b[1;34m" + title + "\x1b[0m\n"
         elif len(line) > 2 and slice(line, 0, 2) == "- ":
-            out = out + "  • " + slice(line, 2, len(line)) + "\n"
+            out = out + "  • " + _inline_md(slice(line, 2, len(line))) + "\n"
         else:
-            out = out + render_markup(line) + "\n"
+            out = out + render_markup(_inline_md(line)) + "\n"
         i = i + 1
     return out
 
@@ -711,7 +755,7 @@ dfn progress_done(p: Progress, msg: Str) -> Unit:
     return
 
 dfn spinner_frame(i: Int) -> Str:
-    var frames: [Str] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+    var frames: [Str] = ["|", "/", "-", "\\"]
     var n = len(frames)
     var k = i % n
     if k < 0:
