@@ -14,7 +14,7 @@ or:
 
 ```toml
 [dependencies]
-terminal = "github:ZFOURTYONE2716/velo-terminal"
+terminal = "github:velocodex-dev/velo-terminal"
 ```
 
 ## Usage
