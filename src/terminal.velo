@@ -2,12 +2,15 @@
 // Import: import "pkg:terminal" as term
 import "std:str" as strm
 
-extern "kernel32":
-    dfn SetConsoleOutputCP(cp: Int) -> Int
-
 dfn enable_utf8() -> Unit:
+    if @platform() != "windows":
+        return
     [unlock-memory-partial]:
-        SetConsoleOutputCP(65001)
+        let lib = @dlopen("kernel32.dll")
+        if @pbits(lib) != 0:
+            let f = @dlsym(lib, "SetConsoleOutputCP")
+            if @pbits(f) != 0:
+                let r = @call_ptr(f, 65001)
     return
 
 // Minimal Rich-style markup: [bold magenta]text[/] and ANSI styling.
@@ -65,6 +68,9 @@ dfn _style_code(tag: Str) -> Str:
         i = i + 1
     if len(out) == 0:
         return ""
+    // SGR must not end with an empty parameter (';m' means reset 0).
+    if out[len(out) - 1] == 59:
+        out = slice(out, 0, len(out) - 1)
     return ESC + out + "m"
 
 dfn _lower(s: Str) -> Str:

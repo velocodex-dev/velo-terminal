@@ -8,6 +8,7 @@ dfn expect(ok: Bool, msg: Str) -> Unit:
 
 let markup = term.render_markup("[bold magenta]Hello[/] [cyan]world[/]")
 expect(s.find(markup, "\x1b[") >= 0, "ansi present")
+expect(s.find(markup, ";m") < 0, "no trailing empty SGR parameter")
 expect(term.strip_markup("[bold]Hello[/]") == "Hello", "strip")
 
 let c = term.console_new(30)
