@@ -2,5 +2,5 @@
 name = "terminal"
 version = "0.1.0"
 description = "Rich-style terminal output: markup, wrapping, tables, panels, markdown, syntax, progress, and spinners."
-type = "lib"
+type = "library"
 src = "src"
